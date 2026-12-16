@@ -1,0 +1,13 @@
+{
+  "name": "gold-gamma-intelligence",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GLD options gamma exposure to approximate XAUUSD levels. Static site, no build step.",
+  "scripts": {
+    "test": "node tests/run-node.js && node tests/run-ui.js",
+    "test:logic": "node tests/run-node.js",
+    "test:ui": "node tests/run-ui.js"
+  },
+  "devDependencies": { "jsdom": "^24.1.3" },
+  "license": "UNLICENSED"
+}

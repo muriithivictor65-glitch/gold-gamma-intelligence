@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.DS_Store
+# Never commit your own exports or backups
+ggi-backup*.json
+ggi-*.csv
+ggi-trading-journal.json

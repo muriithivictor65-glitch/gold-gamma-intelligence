@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Gold Gamma Intelligence</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="ggi-app">
+  <header class="topbar">
+    <div class="brand"><h1>GOLD GAMMA INTELLIGENCE</h1><span>GLD options gamma → approximate XAUUSD levels</span></div>
+    <div id="provider-chip" class="chip" aria-live="polite"></div>
+  </header>
+  <div id="demo-banner" class="banner demo" hidden>DEMO DATA loaded: example numbers for trying the app, not market data. Clear all strike and candle rows to remove this notice.</div>
+  <div id="storage-banner" class="banner warn" hidden>Browser storage is unavailable, so your data is kept in memory only and will be lost when you close this page. Use the export buttons to keep a copy.</div>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" class="tab-btn" role="tab" data-tab="overview">Overview</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="inputs">Market Inputs</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="gamma">Gamma Analysis</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="levels">XAUUSD Levels</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="structure">Market Structure</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="scenarios">Trading Scenarios</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="risk">Risk Calculator</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="journal">Trading Journal</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="settings">Settings</button>
+  </nav>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
+  <main>
+    <!-- 1 OVERVIEW -->
+    <section id="tab-overview" class="tab-panel" role="tabpanel" hidden>
+      <div id="overview-content"></div>
+    </section>
+
+    <!-- 2 MARKET INPUTS -->
+    <section id="tab-inputs" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid2">
+        <fieldset class="panel"><legend>GLD data <span class="kind raw">RAW</span></legend>
+          <label>Current GLD market price<input id="in-gld" type="text" inputmode="decimal" autocomplete="off" data-bind="inputs.gldPrice" placeholder="e.g. 338.37"></label>
+          <label>Analysis date for expiry checks <small>(blank = today)</small><input id="in-asof" type="text" autocomplete="off" data-bind="inputs.asOf" placeholder="YYYY-MM-DD"></label>
+          <label>Gamma exposure units <small>(as your provider states them)</small><input id="in-unit" type="text" autocomplete="off" data-bind="inputs.unit" placeholder="e.g. $ per 1% move"></label>
+        </fieldset>
+        <fieldset class="panel"><legend>XAUUSD data <span class="kind raw">RAW</span></legend>
+          <label>Current Gold Spot price<input id="in-xau" type="text" inputmode="decimal" autocomplete="off" data-bind="inputs.xauPrice" placeholder="e.g. 3699"></label>
+          <div class="grid2 tight-grid">
+            <label>Trading timeframe<select id="in-timeframe" data-bind="inputs.timeframe"></select></label>
+            <label>Market session<select id="in-session" data-bind="inputs.session"></select></label>
+          </div>
+          <label>Last updated <small>(time of the prices above)</small>
+            <span class="inline"><input id="in-updated" type="datetime-local" data-bind="inputs.lastUpdated"><button type="button" id="btn-now" class="btn small">Now</button></span></label>
+        </fieldset>
+      </div>
+
+      <div class="alert info"><strong>Raw data is not dealer positioning.</strong> Enter signed Call GEX and Put GEX (or Net GEX) exactly as your data provider supplies them. Net GEX = Call + Put when both are given. Open interest alone is not gamma exposure and is rejected on import.</div>
+
+      <div class="panel">
+        <h2>Options strikes <span class="kind raw">RAW</span></h2>
+        <div class="toolbar">
+          <button type="button" id="btn-add-strike" class="btn">Add strike</button>
+          <button type="button" id="btn-remove-strike" class="btn">Remove strike</button>
+          <button type="button" id="btn-import-csv" class="btn">Import CSV</button>
+          <button type="button" id="btn-paste-toggle" class="btn">Paste CSV</button>
+          <button type="button" id="btn-export-csv" class="btn">Export CSV</button>
+          <button type="button" id="btn-clear-data" class="btn danger">Clear data</button>
+          <button type="button" id="btn-calculate" class="btn primary">Calculate gamma levels</button>
+          <button type="button" id="btn-load-demo" class="btn ghost">Load demo data</button>
+          <input id="file-gex" type="file" accept=".csv,text/csv,text/plain" hidden>
+        </div>
+        <div id="gex-paste-box" hidden>
+          <textarea id="gex-paste" rows="5" spellcheck="false" placeholder="Expiration,Strike,Call_GEX,Put_GEX,Net_GEX&#10;2026-12-19,339,20,-1,19"></textarea>
+          <button type="button" id="btn-import-paste" class="btn">Import pasted CSV</button>
+        </div>
+        <div id="gex-import-report"></div>
+        <div class="table-wrap">
+          <table class="data entry"><thead><tr><th>#</th><th>Expiration</th><th>GLD strike</th><th>Call GEX</th><th>Put GEX</th><th>Net GEX</th><th></th></tr></thead><tbody id="strike-rows"></tbody></table>
+        </div>
+        <p class="muted small">Suggested CSV columns: Expiration, Strike, Call_GEX, Put_GEX, Net_GEX. Blank is "missing"; zero is a real value.</p>
+      </div>
+      <div id="input-messages"></div>
+    </section>
+
+    <!-- 3 GAMMA ANALYSIS -->
+    <section id="tab-gamma" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel">
+        <h2>Gamma exposure by GLD strike</h2>
+        <div class="toolbar controls">
+          <label>Significance threshold (% of largest |net GEX|)<input id="in-sig" type="text" inputmode="decimal" data-bind="settings.gamma.significanceThreshold" data-scale="100" class="narrow"></label>
+          <label>"Nearby" distance (XAUUSD $)<input id="in-nearby" type="text" inputmode="decimal" data-bind="settings.gamma.nearbyDistanceUSD" class="narrow"></label>
+          <button type="button" id="btn-export-gamma" class="btn">Export gamma table (CSV)</button>
+        </div>
+        <div id="gamma-exp-filter" class="toolbar"></div>
+        <div class="chart-wrap"><canvas id="gamma-canvas" aria-label="Gamma exposure chart"></canvas></div>
+        <p id="gamma-chart-note" class="muted small"></p>
+        <div class="legend"><span><i class="sw pos"></i>Positive net GEX</span><span><i class="sw neg"></i>Negative net GEX</span><span><i class="sw max"></i>Largest +/−</span><span><i class="sw cur"></i>Current GLD price</span><span><i class="sw clu"></i>Cluster</span></div>
+      </div>
+      <div class="panel"><h2>Summary</h2><div id="gamma-summary"></div></div>
+      <div class="panel"><h2>Strikes</h2><div id="gamma-table"></div><div id="gamma-detail" class="detail"></div></div>
+    </section>
+
+    <!-- 4 XAUUSD LEVELS -->
+    <section id="tab-levels" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel">
+        <h2>Conversion <span class="kind calc">CALC</span></h2>
+        <p id="ratio-line"></p>
+        <div class="grid2">
+          <label>XAUUSD → GLD equivalent<input id="rev-xau-in" type="text" inputmode="decimal" placeholder="XAUUSD price"><output id="rev-xau-out" class="out"></output></label>
+          <label>GLD → XAUUSD equivalent<input id="rev-gld-in" type="text" inputmode="decimal" placeholder="GLD price or strike"><output id="rev-gld-out" class="out"></output></label>
+        </div>
+      </div>
+      <div class="panel"><h2>Gold Spot trading map</h2><div id="trading-map"></div></div>
+      <div class="panel"><h2>Converted gamma levels</h2><div class="toolbar"><button type="button" id="btn-export-converted" class="btn">Export converted strikes (CSV)</button></div><div id="levels-table"></div></div>
+      <div class="panel"><h2>Support and resistance zones</h2><div class="toolbar"><button type="button" id="btn-export-levels" class="btn">Export support/resistance map (CSV)</button></div><div id="zones-table"></div></div>
+      <div class="panel"><h2>Calculation breakdown</h2>
+        <label>GLD strike<input id="bd-strike" type="text" inputmode="decimal" list="bd-list" class="narrow" placeholder="e.g. 338"></label><datalist id="bd-list"></datalist>
+        <div id="levels-breakdown"></div></div>
+    </section>
+
+    <!-- 5 MARKET STRUCTURE -->
+    <section id="tab-structure" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel">
+        <h2>Price chart <span class="kind calc">CALC</span></h2>
+        <div id="structure-chart" class="svg-wrap"></div>
+        <div id="structure-summary"></div>
+      </div>
+      <div class="panel"><h2>Detected patterns</h2><div id="structure-lists"></div></div>
+      <div class="panel">
+        <h2>Candle data <span class="kind raw">RAW</span></h2>
+        <p class="muted small">Nothing is detected without real candle data. Enter candles manually or import a CSV (Time, Open, High, Low, Close, optional Volume) in chronological order for the selected timeframe.</p>
+        <div class="toolbar">
+          <button type="button" id="btn-add-candle" class="btn">Add candle</button>
+          <button type="button" id="btn-remove-candle" class="btn">Remove candle</button>
+          <button type="button" id="btn-import-candles" class="btn">Import CSV</button>
+          <button type="button" id="btn-candle-paste-toggle" class="btn">Paste CSV</button>
+          <button type="button" id="btn-export-candles" class="btn">Export CSV</button>
+          <button type="button" id="btn-clear-candles" class="btn danger">Clear candles</button>
+          <input id="file-candles" type="file" accept=".csv,text/csv,text/plain" hidden>
+        </div>
+        <div id="candle-paste-box" hidden>
+          <textarea id="candle-paste" rows="5" spellcheck="false" placeholder="Time,Open,High,Low,Close&#10;2026-12-15T08:00:00Z,3700,3701,3699,3700.5"></textarea>
+          <button type="button" id="btn-import-candle-paste" class="btn">Import pasted CSV</button>
+        </div>
+        <div id="candle-import-report"></div>
+        <div id="candle-messages"></div>
+        <div class="table-wrap"><table class="data entry"><thead><tr><th>#</th><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th></th></tr></thead><tbody id="candle-rows"></tbody></table></div>
+      </div>
+      <div class="panel"><h2>How each pattern is detected</h2><div id="structure-defs"></div></div>
+    </section>
+
+    <!-- 6 TRADING SCENARIOS -->
+    <section id="tab-scenarios" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel">
+        <h2>Your context <span class="kind raw">RAW</span></h2>
+        <div class="grid2">
+          <label>Higher-timeframe context <small>(your own read)</small><select id="sel-htf" data-bind="inputs.htfContext"><option value="">Not entered</option><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="neutral">Neutral</option></select></label>
+          <label>Lower-timeframe confirmation <small>(your own read)</small><select id="sel-ltf" data-bind="inputs.ltfConfirmation"><option value="">None</option><option value="bullish">Bullish confirmation seen</option><option value="bearish">Bearish confirmation seen</option></select></label>
+        </div>
+      </div>
+      <div id="bias-card"></div>
+      <div class="panel"><h2>Active scenarios <span class="kind interp">INTERP</span></h2><div id="outcomes-list"></div></div>
+      <div class="panel"><h2>Conditional playbook <span class="kind interp">INTERP</span></h2><div id="playbook"></div></div>
+      <div class="panel"><h2>Your observations <span class="kind user">NOTE</span></h2>
+        <textarea id="in-observations" rows="4" data-bind="observations" placeholder="What are you seeing that the data does not capture?"></textarea>
+        <div class="toolbar"><button type="button" id="btn-to-journal" class="btn primary">Save to journal…</button><button type="button" id="btn-export-scenarios" class="btn">Export scenarios (CSV)</button></div>
+      </div>
+    </section>
+
+    <!-- 7 RISK -->
+    <section id="tab-risk" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid2">
+        <fieldset class="panel"><legend>Trade</legend>
+          <label>Account balance<input id="r-balance" type="text" inputmode="decimal" data-bind="risk.balance"></label>
+          <label>Risk per trade (%)<input id="r-percent" type="text" inputmode="decimal" data-bind="risk.percent"></label>
+          <label>Entry price<span class="inline"><input id="r-entry" type="text" inputmode="decimal" data-bind="risk.entry"><button type="button" id="btn-risk-entry" class="btn small">Use current</button></span></label>
+          <label>Stop-loss<input id="r-stop" type="text" inputmode="decimal" data-bind="risk.stop"></label>
+          <label>Take-profit <small>(optional)</small><input id="r-tp" type="text" inputmode="decimal" data-bind="risk.tp"></label>
+          <label>Position size you already chose, in lots <small>(optional)</small><input id="r-lots" type="text" inputmode="decimal" data-bind="risk.lots"></label>
+        </fieldset>
+        <fieldset class="panel"><legend>Your broker's XAUUSD specification</legend>
+          <p class="muted small">Specifications differ between brokers, so nothing is assumed. Without contract size and account currency, position size is not calculated.</p>
+          <label>Contract size per 1.00 lot (ounces)<input id="b-contract" type="text" inputmode="decimal" data-bind="broker.contractSize"></label>
+          <label>Account currency (3 letters)<input id="b-currency" type="text" maxlength="3" data-bind="broker.accountCurrency" placeholder="USD"></label>
+          <label>USD → account currency rate <small>(only if not USD)</small><input id="b-rate" type="text" inputmode="decimal" data-bind="broker.usdToAccountRate"></label>
+          <label>Volume step<input id="b-step" type="text" inputmode="decimal" data-bind="broker.lotStep" placeholder="e.g. 0.01"></label>
+          <div class="grid2 tight-grid"><label>Minimum lot<input id="b-min" type="text" inputmode="decimal" data-bind="broker.minLot"></label><label>Maximum lot<input id="b-max" type="text" inputmode="decimal" data-bind="broker.maxLot"></label></div>
+        </fieldset>
+      </div>
+      <div class="panel"><h2>Result <span class="kind calc">CALC</span></h2><div id="risk-results"></div></div>
+    </section>
+
+    <!-- 8 JOURNAL -->
+    <section id="tab-journal" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel">
+        <h2 id="j-form-title">New journal entry</h2>
+        <div class="toolbar"><button type="button" id="btn-j-snapshot" class="btn">Fill from current analysis</button></div>
+        <div class="grid3">
+          <label>Date<input id="j-date" type="text" placeholder="YYYY-MM-DD"></label>
+          <label>GLD price <span class="kind calc">CALC</span><input id="j-gld" type="text" readonly></label>
+          <label>XAUUSD price <span class="kind calc">CALC</span><input id="j-xau" type="text" readonly></label>
+          <label>Conversion ratio <span class="kind calc">CALC</span><input id="j-ratio" type="text" readonly></label>
+          <label>Market bias <span class="kind interp">INTERP</span><input id="j-bias" type="text" readonly></label>
+          <label>Outcome<select id="j-outcome"><option value="">Not set</option><option value="open">Open</option><option value="win">Win</option><option value="loss">Loss</option><option value="breakeven">Breakeven</option><option value="skipped">Skipped (no trade)</option></select></label>
+        </div>
+        <label>Gamma levels <span class="kind calc">CALC</span><textarea id="j-levels" rows="3" readonly></textarea></label>
+        <label>Trading scenario <span class="kind interp">INTERP</span><input id="j-scenario" type="text" list="j-scn-list" placeholder="pick a detected scenario or type your own"></label><datalist id="j-scn-list"></datalist>
+        <div class="grid3">
+          <label>Entry<input id="j-entry" type="text" inputmode="decimal"></label>
+          <label>Stop-loss<input id="j-stop" type="text" inputmode="decimal"></label>
+          <label>Take-profit<input id="j-tp" type="text" inputmode="decimal"></label>
+        </div>
+        <label>Personal notes <span class="kind user">NOTE</span><textarea id="j-notes" rows="4"></textarea></label>
+        <div class="toolbar"><button type="button" id="btn-j-save" class="btn primary">Save entry</button><button type="button" id="btn-j-cancel" class="btn" hidden>Cancel edit</button></div>
+        <div id="j-messages"></div>
+      </div>
+      <div class="panel">
+        <h2>Saved analyses</h2>
+        <div class="toolbar"><input id="j-search" type="search" placeholder="Search notes, bias, scenario, outcome…" aria-label="Search journal"><button type="button" id="btn-j-export-csv" class="btn">Export CSV</button><button type="button" id="btn-j-export-json" class="btn">Export JSON</button></div>
+        <div id="journal-list"></div>
+      </div>
+    </section>
+
+    <!-- 9 SETTINGS -->
+    <section id="tab-settings" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel"><h2>Analysis settings</h2><p class="muted small">These control how levels are classified. Invalid values are reported instead of being silently corrected.</p><div id="settings-form"></div>
+        <div class="toolbar"><button type="button" id="btn-settings-reset" class="btn">Reset settings to defaults</button></div></div>
+      <div class="panel"><h2>Data provider</h2><div id="provider-panel"></div></div>
+      <div class="panel"><h2>Your data</h2>
+        <p class="muted small">Everything is stored only in this browser (localStorage). Nothing is sent anywhere.</p>
+        <div class="toolbar"><button type="button" id="btn-export-all" class="btn">Export everything (JSON)</button><button type="button" id="btn-import-all" class="btn">Import backup (JSON)</button><button type="button" id="btn-clear-all" class="btn danger">Clear everything</button>
+          <input id="file-import-all" type="file" accept=".json,application/json" hidden></div>
+        <textarea id="export-fallback" rows="6" readonly hidden aria-label="Export text"></textarea>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p><strong>Not financial advice.</strong> GLD strikes are not XAUUSD prices; conversions are approximate. Positive gamma is not automatically bullish and negative gamma is not automatically bearish. GEX does not predict direction by itself, and dealer positioning depends on your provider's model. Support and resistance need price-action evidence. All scenarios are conditional, and NO TRADE is a valid result.</p>
+  </footer>
+</div>
+<script src="vendor/chart.umd.js"></script>
+<script src="calculations.js"></script>
+<script src="gamma-engine.js"></script>
+<script src="market-analysis.js"></script>
+<script src="risk-management.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
